@@ -1,0 +1,6 @@
+.DS_Store
+.trae-html-share-packages/
+virtual_fashion_crawler/
+*.zip
+.tmp-*.html
+.screenshots/

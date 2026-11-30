@@ -1,0 +1,1438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>图案雨 · Emblem Rain</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; cursor:none !important; }
+  html, body {
+    width:100%; height:100%; overflow:hidden;
+    background:linear-gradient(180deg, #2b2b30 0%, #1c1c20 42%, #0b0b0d 100%);
+    position:fixed; inset:0;
+    touch-action:none;
+    -webkit-user-select:none; user-select:none;
+    -webkit-tap-highlight-color:transparent;
+    font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  }
+  canvas { display:block; position:fixed; inset:0; }
+
+  /* 顶部提示（黑白灰单色） */
+  #hint {
+    position:fixed; top:max(20px, env(safe-area-inset-top)); left:50%;
+    transform:translateX(-50%);
+    color:rgba(255,255,255,.55);
+    font-size:12px; letter-spacing:.25em;
+    white-space:normal; text-align:center;
+    max-width:86vw; line-height:1.9;
+    pointer-events:none; z-index:5;
+    transition:opacity .8s, color .8s;
+    text-shadow:0 1px 10px rgba(0,0,0,.9), 0 0 22px rgba(0,0,0,.7);
+  }
+  #hint.frozen { color:rgba(255,255,255,.6); }
+
+  /* 声音提示：音乐真正开始播放后淡出 */
+  #soundTip {
+    position:fixed; bottom:max(22px, env(safe-area-inset-bottom)); left:50%;
+    transform:translateX(-50%);
+    color:rgba(255,255,255,.42); font-size:11px; letter-spacing:.2em;
+    z-index:5; pointer-events:none; white-space:nowrap;
+    transition:opacity 1s;
+    text-shadow:0 1px 10px rgba(0,0,0,.9);
+  }
+
+  /* 磨砂玻璃卡片 */
+  #cardOverlay {
+    position:fixed; inset:0; z-index:10;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.35);
+    opacity:0; pointer-events:none;
+    transition:opacity .35s ease;
+  }
+  #cardOverlay.show { opacity:1; pointer-events:auto; }
+  #card {
+    position:relative;
+    width:min(1040px, 96vw);
+    max-height:90vh;
+    display:flex; flex-direction:column;
+    border-radius:22px; overflow:hidden;
+    background:rgba(124,124,132,.26);
+    -webkit-backdrop-filter:blur(32px) saturate(1.05);
+    backdrop-filter:blur(32px) saturate(1.05);
+    border:1px solid rgba(255,255,255,.28);
+    box-shadow:0 20px 60px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.28);
+    transform:translateY(18px) scale(.95);
+    transition:transform .4s cubic-bezier(.22,1,.36,1);
+  }
+  #cardOverlay.show #card { transform:none; }
+  #cardImgRow {
+    width:100%; flex:0 1 auto; overflow:hidden;
+    display:flex; align-items:center; justify-content:center; gap:10px;
+    padding:10px;
+    background:rgba(255,255,255,.05);
+  }
+  #cardImgRow .shot {
+    flex:1 1 0; min-width:0;
+    display:flex; align-items:center; justify-content:center;
+  }
+  #cardImgRow .shot img {
+    max-width:100%; max-height:44vh;
+    object-fit:contain; display:block;
+  }
+  #cardImgRow .shot.col {
+    flex-direction:column; gap:8px;
+    flex:0 1 26%;                     /* 图案栏窄一些，把空间让给两张扫描图 */
+  }
+  #cardImgRow .shot.col img { max-height:38vh; }
+  #cardArtNote {
+    width:100%; padding:0 8px 2px;
+    font-size:11.5px; line-height:1.7; letter-spacing:.04em;
+    color:rgba(255,255,255,.55);
+    text-align:left; word-break:break-all;
+    border-top:1px solid rgba(255,255,255,.14);
+    padding-top:7px;
+  }
+  #cardBody { padding:16px 20px 20px; overflow-y:auto; flex:0 0 auto; }
+  #cardTitle { font-size:16px; font-weight:600; color:#f2f2f2; letter-spacing:.06em; margin-bottom:10px; line-height:1.5; }
+  #cardText  { font-size:12.5px; line-height:1.75; color:rgba(255,255,255,.72); }
+  #cardText .row { display:block; margin-top:5px; }
+  #cardText .row em {
+    font-style:normal; display:inline-block; min-width:2.8em;
+    color:rgba(255,255,255,.38); letter-spacing:.12em; margin-right:8px;
+  }
+  #cardText .row b { font-weight:400; color:rgba(255,255,255,.82); word-break:break-all; }
+
+  /* 标注信息：取自「标注」图片下方的说明文字，置于卡片左下方 */
+  #cardAnn {
+    margin-top:10px;
+    font-size:12.5px; line-height:1.75; color:rgba(255,255,255,.72);
+    text-align:left;
+  }
+  #cardAnn .row { display:block; }
+  #cardAnn .row em {
+    font-style:normal; display:inline-block; min-width:4.4em;
+    color:rgba(255,255,255,.36); letter-spacing:.08em; margin-right:8px;
+  }
+  #cardAnn .row b { font-weight:400; color:rgba(255,255,255,.8); word-break:break-all; }
+
+  /* 标注图：透明放大镜光标 + 可点击放大 */
+  #cardAnnot {
+    cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'><circle cx='17' cy='17' r='11' fill='rgba(255,255,255,0.07)' stroke='rgba(0,0,0,0.45)' stroke-width='3.4'/><circle cx='17' cy='17' r='11' fill='rgba(255,255,255,0.07)' stroke='rgba(255,255,255,0.92)' stroke-width='1.8'/><path d='M25.5 25.5 L34.5 34.5' stroke='rgba(0,0,0,0.45)' stroke-width='5' stroke-linecap='round'/><path d='M25.5 25.5 L34.5 34.5' stroke='rgba(255,255,255,0.92)' stroke-width='2.6' stroke-linecap='round'/></svg>") 17 17, zoom-in !important;
+  }
+
+  /* 放大查看层 */
+  #zoomOverlay {
+    position:fixed; inset:0; z-index:20;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.86);
+    opacity:0; pointer-events:none;
+    transition:opacity .25s ease;
+    overflow:hidden; touch-action:none;
+    cursor:zoom-out !important;
+  }
+  #zoomOverlay.show { opacity:1; pointer-events:auto; }
+  #zoomImg {
+    max-width:96vw; max-height:94vh;
+    object-fit:contain; display:block;
+    transform-origin:center center;
+    -webkit-user-drag:none; user-select:none;
+    cursor:grab !important;
+  }
+  #zoomImg.dragging { cursor:grabbing !important; }
+  #zoomClose {
+    position:absolute; top:18px; right:20px;
+    width:36px; height:36px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(255,255,255,.12); color:rgba(255,255,255,.9);
+    font-size:17px; cursor:pointer !important;
+  }
+  #zoomTip {
+    position:absolute; bottom:18px; left:50%; transform:translateX(-50%);
+    color:rgba(255,255,255,.45); font-size:11px; letter-spacing:.16em;
+    white-space:nowrap;
+  }
+
+  /* 窄屏：三张图换行排布，避免挤成一条 */
+  @media (max-width: 720px) {
+    #cardImgRow { flex-wrap:wrap; gap:8px; }
+    #cardImgRow .shot { flex:1 1 46%; }
+    #cardImgRow .shot.col { flex:1 1 100%; }
+    #cardImgRow .shot img { max-height:28vh; }
+    #cardImgRow .shot.col img { max-height:24vh; }
+  }
+  #cardClose {
+    position:absolute; top:10px; right:14px; z-index:2;
+    width:32px; height:32px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.35); color:rgba(255,255,255,.85);
+    font-size:16px; line-height:1;
+    -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  }
+</style>
+</head>
+<body>
+<canvas id="rain"></canvas>
+<div id="hint"></div>
+<div id="soundTip">轻触画面开启声音</div>
+
+<div id="cardOverlay">
+  <div id="card">
+    <div id="cardClose">✕</div>
+    <div id="cardImgRow">
+      <div class="shot" id="cardShot"><img id="cardImg" alt=""></div>
+      <div class="shot" id="cardAnnShot"><img id="cardAnnot" alt=""></div>
+      <div class="shot col">
+        <img id="cardArt" alt="">
+        <div id="cardArtNote">此处预留党徽图案介绍，内容待补充。</div>
+      </div>
+    </div>
+    <div id="cardBody">
+      <div id="cardTitle"></div>
+      <div id="cardText"></div>
+      <div id="cardAnn"></div>
+    </div>
+  </div>
+</div>
+
+<div id="zoomOverlay">
+  <img id="zoomImg" alt="标注图放大">
+  <div id="zoomClose">✕</div>
+  <div id="zoomTip">点击图片放大还原 · 拖拽平移 · 滚轮缩放 · Esc 退出</div>
+</div>
+
+<audio id="bgm" src="assets/audio/bgm.mp3" loop preload="auto"></audio>
+<audio id="rainAmb" src="assets/audio/rain-loop.wav" loop preload="auto"></audio>
+
+<script>
+'use strict';
+/* =====================================================================
+ * 可替换内容区（预留）
+ * ---------------------------------------------------------------------
+ * 1) 雨滴图案：assets/emblems/ 下的线稿（e01.png …），EMBLEM_FILES 与
+ *    EMBLEM_KEYS 一一对应；EMBLEM_KEYS 里的 "u3" = 上表序号3，"l7" = 下表序号7。
+ * 2) 卡片内容：原图取自 assets/full/<key>.jpg（表格里的「画报原图（全图）」），
+ *    文字取自下面 META 的对应行；缺原图时自动退回展示图案本身。
+ * ===================================================================== */
+const IMAGE_DIR = 'assets/emblems/';
+/* 雨滴图案：assets/emblems/ 下的线稿，EMBLEM_KEYS 标明每张图对应的表格行 */
+const EMBLEM_FILES = [
+  "e01.png",
+  "e02.png",
+  "e03.png",
+  "e04.png",
+  "e05.png",
+  "e06.png",
+  "e07.png",
+  "e08.png",
+  "e09.png",
+  "e10.png",
+  "e11.png",
+  "e12.png",
+  "e13.png",
+  "e14.png",
+  "e15.png",
+  "e16.png",
+  "e17.png",
+  "e18.png",
+  "e19.png",
+  "e20.png",
+  "e21.png",
+  "e22.png",
+  "e23.png",
+  "e24.png",
+  "e25.png",
+  "e26.png",
+  "e27.png",
+  "e28.png",
+  "e29.png",
+  "e30.png",
+  "e31.png",
+  "e32.png",
+  "e33.png",
+  "e34.png",
+  "e35.png",
+  "e36.png",
+  "e37.png",
+  "e38.png",
+  "e39.png",
+  "e40.png",
+  "e41.png",
+  "e42.png",
+  "e43.png",
+  "e44.png",
+  "e45.png",
+  "e46.png",
+  "e47.png",
+  "e48.png",
+  "e49.png",
+  "e50.png",
+  "e51.png",
+  "e52.png",
+  "e53.png",
+  "e54.png",
+  "e55.png",
+  "e56.png",
+  "e57.png"
+];
+const EMBLEM_KEYS = [
+  "u2",
+  "u3",
+  "u4",
+  "l6",
+  "u6",
+  "l7",
+  "u7",
+  "l8",
+  "u9",
+  "u10",
+  "u11",
+  "u12",
+  "l13",
+  "u13",
+  "u15",
+  "l17",
+  "u17",
+  "l18",
+  "u19",
+  "l19",
+  "u20",
+  "u21",
+  "u22",
+  "l23",
+  "u24",
+  "u26",
+  "l26",
+  "u28",
+  "u29",
+  "l30",
+  "u32",
+  "u33",
+  "u34",
+  "u35",
+  "u36",
+  "u37",
+  "u38",
+  "u41",
+  "u42",
+  "l59",
+  "l62",
+  "l73",
+  "l77",
+  "l78",
+  "l79",
+  "l80",
+  "l82",
+  "l83",
+  "l84",
+  "l85",
+  "l86",
+  "u23",
+  "u18",
+  "u31",
+  "u39",
+  "u40",
+  "l11"
+];
+const IMAGE_COUNT = EMBLEM_FILES.length;
+
+/* 表格行数据：n=画报名称，s=文件夹/名称（下表为书本名称），p=页码，r=备注 */
+const META = {
+  u1: {n:"《革命画报第二十期》", s:"（5）１３ 昭和７年５月３１日から昭和７年６月２日（p405-406）_副本", p:"", r:""},
+  u2: {n:"《工人战线》", s:"漫画已筛选/（7）１３ 昭和７年５月３１日から昭和７年６月２日（p408-409）.pdf", p:"", r:""},
+  u3: {n:"《工人战线》", s:"漫画已筛选/（7）１３ 昭和７年５月３１日から昭和７年６月２日（p408-409）.pdf", p:"", r:""},
+  u4: {n:"《三一八纪念画报》", s:"（12）各国共産党関係雑件／記念日関係 第一巻 ３．昭和五年 分割１（p228）", p:"", r:""},
+  u5: {n:"《三一八纪念画报》", s:"（12）各国共産党関係雑件／記念日関係 第一巻 ３．昭和五年 分割１（p228）", p:"", r:"重复（4）"},
+  u6: {n:"《青年画报第四期》", s:"（15）各国共産党関係雑件／記念日関係 第一巻 ３．昭和五年 分割３（p503-504）_副本.pdf", p:"", r:""},
+  u7: {n:"《青年画报第四期》", s:"（15）各国共産党関係雑件／記念日関係 第一巻 ３．昭和五年 分割３（p503-504）_副本.pdf", p:"", r:""},
+  u8: {n:"《青年画报第四期》", s:"（15）各国共産党関係雑件／記念日関係 第一巻 ３．昭和五年 分割３（p503-504）_副本.pdf", p:"", r:"不清晰"},
+  u9: {n:"《青年画报第四期》", s:"（15）各国共産党関係雑件／記念日関係 第一巻 ３．昭和五年 分割３（p503-504）_副本.pdf", p:"", r:""},
+  u10: {n:"《革命画报二七纪念专号》", s:"（30） 各国共産党関係雑件／記念日関係 第三巻 １．昭和八年 分割１  p56.pdf", p:"", r:"不清晰"},
+  u11: {n:"《画报》", s:"（31） 各国共産党関係雑件／記念日関係 第三巻 １．昭和八年 分割１  p58-59.pdf", p:"", r:""},
+  u12: {n:"《画报》", s:"（31） 各国共産党関係雑件／記念日関係 第三巻 １．昭和八年 分割１  p58-59.pdf", p:"", r:""},
+  u13: {n:"《革命画报二二五失业节专号1》", s:"（32）  各国共産党関係雑件／記念日関係 第三巻 １．昭和八年 分割１  p65.pdf", p:"", r:""},
+  u14: {n:"《第三期女工画报二二五失业节专号》", s:"（34） 各国共産党関係雑件／記念日関係 第三巻 １．昭和八年 分割１  p67.pdf", p:"", r:""},
+  u15: {n:"《五一世界劳动节》", s:"（64）各国ニ於ケル「メーデー」状況雑纂／中国ノ部 第三巻（p1084）.pdf", p:"", r:""},
+  u16: {n:"《革命画报 红五月运动特刊》", s:"（146）各国ニ於ケル「メーデー」状況雑纂／中国ノ部 第三巻p.1191-1192.pdf", p:"", r:""},
+  u17: {n:"《革命画报 红五月运动特刊》", s:"（146）各国ニ於ケル「メーデー」状況雑纂／中国ノ部 第三巻p.1191-1192.pdf", p:"", r:""},
+  u18: {n:"《革命画报 红五月运动特刊》", s:"（146）各国ニ於ケル「メーデー」状況雑纂／中国ノ部 第三巻p.1191-1192.pdf", p:"", r:""},
+  u19: {n:"《革命画报反对日本帝国主义专号》", s:"（427）各国共産党関係雑件／記念日関係 第四巻 ２．昭和十一年P1776-1831_46-48.pdf", p:"", r:""},
+  u20: {n:"《五一特刊》", s:"五一特刊 四三惨案 漫画 B02030115800+12.pdf", p:"", r:""},
+  u21: {n:"《五一特刊》", s:"五一特刊 四三惨案 漫画 B02030115800+12.pdf", p:"", r:""},
+  u22: {n:"", s:"漫画或图B04013038500+45-50.pdf", p:"", r:""},
+  u23: {n:"《上海报五一特刊示威》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:""},
+  u24: {n:"《北方红旗画报第四期》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:""},
+  u25: {n:"《北方红旗画报第四期》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:""},
+  u26: {n:"《北方红旗画报第四期》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:"重复（26）"},
+  u27: {n:"《北方红旗画报第四期》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:"重复（26）"},
+  u28: {n:"《上海报》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:""},
+  u29: {n:"《少年真理》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:""},
+  u30: {n:"《沪西斗报第二十七期》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:""},
+  u31: {n:"《沪西斗报第二十七期》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:""},
+  u32: {n:"《给太平洋沿岸的劳动者诸君》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:"不清晰"},
+  u33: {n:"《纪念广州暴动》", s:"日本馆藏中国共产党宣传漫画史料汇编（1921-1945）(1)", p:"", r:""},
+  u34: {n:"", s:"", p:"", r:"线下照片"},
+  u35: {n:"", s:"", p:"", r:"线下照片"},
+  u36: {n:"", s:"", p:"", r:"线下照片  重复（38）"},
+  u37: {n:"", s:"", p:"", r:"线下照片"},
+  u38: {n:"", s:"", p:"", r:"线下照片"},
+  u39: {n:"", s:"", p:"", r:"线下照片"},
+  u40: {n:"", s:"", p:"", r:"线下照片"},
+  u41: {n:"", s:"", p:"", r:"线下照片"},
+  u42: {n:"", s:"", p:"", r:"线下照片"},
+  l1: {n:"报刊：上海画报 第1期", s:"中国共产党报刊史料汇编（第二卷）", p:"书本页数", r:""},
+  l2: {n:"报刊：上海画报 第1期", s:"中国共产党报刊史料汇编（第二卷）", p:"p72", r:""},
+  l3: {n:"报刊：上海画报 第2期", s:"中国共产党报刊史料汇编（第二卷）", p:"p72", r:"重复（1）"},
+  l4: {n:"报刊：上海画报 第2期", s:"中国共产党报刊史料汇编（第二卷）", p:"p75", r:"不清晰"},
+  l5: {n:"报刊：上海画报 第3期", s:"中国共产党报刊史料汇编（第二卷）", p:"p76", r:"重复（1）"},
+  l6: {n:"报刊：上海画报 第3期", s:"中国共产党报刊史料汇编（第二卷）", p:"p78", r:""},
+  l7: {n:"报刊：星期画报 第5期", s:"中国共产党报刊史料汇编（第二卷）", p:"p78", r:""},
+  l8: {n:"报刊：星期画报 第5期", s:"中国共产党报刊史料汇编（第二卷）", p:"p86", r:"重复（7）"},
+  l9: {n:"报刊：星期画报 第6期", s:"中国共产党报刊史料汇编（第二卷）", p:"p87", r:"重复（7）"},
+  l10: {n:"报刊：星期画报 第6期", s:"中国共产党报刊史料汇编（第二卷）", p:"p89", r:"重复（7）"},
+  l11: {n:"报刊：星期画报 第6期", s:"中国共产党报刊史料汇编（第二卷）", p:"p90", r:""},
+  l12: {n:"报刊：小申报 第92期", s:"中国共产党报刊史料汇编（第二卷）", p:"p90", r:"不清晰"},
+  l13: {n:"报刊：海光日报 第109期", s:"中国共产党报刊史料汇编（第二卷）", p:"p120", r:""},
+  l14: {n:"报刊：东方日报 第110期", s:"中国共产党报刊史料汇编（第二卷）", p:"p200", r:"重复（13）"},
+  l15: {n:"报刊：东方日报 第114期", s:"中国共产党报刊史料汇编（第二卷）", p:"p205", r:"重复（13）"},
+  l16: {n:"报刊：东方日报 第116期", s:"中国共产党报刊史料汇编（第二卷）", p:"p210", r:"重复（13）"},
+  l17: {n:"报刊：上海工人 第27期", s:"中国共产党报刊史料汇编（第二卷）", p:"p215", r:""},
+  l18: {n:"报刊：革命画报", s:"中国共产党报刊史料汇编（第二卷）", p:"p217", r:""},
+  l19: {n:"传单：中国共产党满洲省委员会告日本帝国主义新工具独立政府下的士兵", s:"中国共产党传单史料汇编（第三卷）", p:"p318", r:""},
+  l20: {n:"报刊：红旗日报 第1期", s:"中国共产党报刊史料 （第一卷）", p:"p222", r:"不清晰"},
+  l21: {n:"报刊：红旗日报 第2期", s:"中国共产党报刊史料 （第一卷）", p:"p5", r:"重复（20）"},
+  l22: {n:"报刊：红旗日报 第3期", s:"中国共产党报刊史料 （第一卷）", p:"p10", r:"重复（20）"},
+  l23: {n:"报刊：红旗日报 第4期", s:"中国共产党报刊史料 （第一卷）", p:"p15", r:""},
+  l24: {n:"报刊：红旗日报 第5期", s:"中国共产党报刊史料 （第一卷）", p:"p20", r:"重复（20）"},
+  l25: {n:"报刊：红旗日报 第6期", s:"中国共产党报刊史料 （第一卷）", p:"p25", r:"重复（20）"},
+  l26: {n:"报刊：红旗日报 第9期", s:"中国共产党报刊史料 （第一卷）", p:"p30", r:""},
+  l27: {n:"报刊：红旗日报 第29期", s:"中国共产党报刊史料 （第一卷）", p:"p43", r:"不清晰"},
+  l28: {n:"报刊：红旗日报 第38期", s:"中国共产党报刊史料 （第一卷）", p:"p108", r:""},
+  l29: {n:"报刊：红旗日报 第42期", s:"中国共产党报刊史料 （第一卷）", p:"p153", r:""},
+  l30: {n:"报刊：红旗日报 第52期", s:"中国共产党报刊史料 （第一卷）", p:"p173", r:""},
+  l31: {n:"报刊：上海报 第283期", s:"中国共产党报刊史料 （第一卷）", p:"p207", r:""},
+  l32: {n:"报刊：上海报 第296期", s:"中国共产党报刊史料 （第一卷）", p:"p263", r:"重复（31）"},
+  l33: {n:"报刊：上海报 第308期", s:"中国共产党报刊史料 （第一卷）", p:"p268", r:"重复（31）"},
+  l34: {n:"报刊：上海报 第316期", s:"中国共产党报刊史料 （第一卷）", p:"p273", r:"重复（31）"},
+  l35: {n:"报刊：上海报 第318期", s:"中国共产党报刊史料 （第一卷）", p:"p278", r:"重复（31）"},
+  l36: {n:"报刊：上海报 第319期", s:"中国共产党报刊史料 （第一卷）", p:"p283", r:"重复（31）"},
+  l37: {n:"报刊：上海报 第320期", s:"中国共产党报刊史料 （第一卷）", p:"p288", r:"重复（31）"},
+  l38: {n:"报刊：上海报 第321期", s:"中国共产党报刊史料 （第一卷）", p:"p293", r:"重复（31）"},
+  l39: {n:"报刊：上海报 第322期", s:"中国共产党报刊史料 （第一卷）", p:"p298", r:"重复（31）"},
+  l40: {n:"报刊：上海报 第337期", s:"中国共产党报刊史料 （第一卷）", p:"p303", r:"重复（31）"},
+  l41: {n:"报刊：上海报 第340期", s:"中国共产党报刊史料 （第一卷）", p:"p313", r:"重复（31）"},
+  l42: {n:"报刊：上海报 第345期", s:"中国共产党报刊史料 （第一卷）", p:"p318", r:"重复（31）"},
+  l43: {n:"报刊：上海报 第346期", s:"中国共产党报刊史料 （第一卷）", p:"p323", r:"重复（31）"},
+  l44: {n:"报刊：上海报 第347期", s:"中国共产党报刊史料 （第一卷）", p:"p328", r:"重复（31）"},
+  l45: {n:"报刊：上海报 第348期", s:"中国共产党报刊史料 （第一卷）", p:"p333", r:"重复（31）"},
+  l46: {n:"报刊：上海报 第349期", s:"中国共产党报刊史料 （第一卷）", p:"p338", r:"重复（31）"},
+  l47: {n:"报刊：上海报 第350期", s:"中国共产党报刊史料 （第一卷）", p:"p343", r:"重复（31）"},
+  l48: {n:"报刊：上海报 第351期", s:"中国共产党报刊史料 （第一卷）", p:"p348", r:"重复（31）"},
+  l49: {n:"报刊：上海报 第352期", s:"中国共产党报刊史料 （第一卷）", p:"p353", r:"重复（31）"},
+  l50: {n:"报刊：上海报 第353期", s:"中国共产党报刊史料 （第一卷）", p:"p358", r:"重复（31）"},
+  l51: {n:"报刊：上海报 第354期", s:"中国共产党报刊史料 （第一卷）", p:"p363", r:"重复（31）"},
+  l52: {n:"报刊：上海报 第355期", s:"中国共产党报刊史料 （第一卷）", p:"p368", r:"重复（31）"},
+  l53: {n:"报刊：上海报 第356期", s:"中国共产党报刊史料 （第一卷）", p:"p373", r:"重复（31）"},
+  l54: {n:"报刊：上海报 第357期", s:"中国共产党报刊史料 （第一卷）", p:"p378", r:"重复（31）"},
+  l55: {n:"报刊：上海报 第358期", s:"中国共产党报刊史料 （第一卷）", p:"p383", r:"重复（31）"},
+  l56: {n:"报刊：上海报 第359期", s:"中国共产党报刊史料 （第一卷）", p:"p388", r:"重复（31）"},
+  l57: {n:"报刊：上海报 第360期", s:"中国共产党报刊史料 （第一卷）", p:"p393", r:"重复（31）"},
+  l58: {n:"报刊：上海报 第361期", s:"中国共产党报刊史料 （第一卷）", p:"p398", r:"重复（31）"},
+  l59: {n:"报刊：上海报 第362期", s:"中国共产党报刊史料 （第一卷）", p:"p403", r:"重复（31）"},
+  l60: {n:"报刊：上海报 第363期", s:"中国共产党报刊史料 （第一卷）", p:"p408", r:"重复（31）"},
+  l61: {n:"报刊：上海报 第364期", s:"中国共产党报刊史料 （第一卷）", p:"p413", r:"重复（31）"},
+  l62: {n:"报刊：上海报 第365期", s:"中国共产党报刊史料 （第一卷）", p:"p418", r:""},
+  l63: {n:"报刊：上海报 第366期", s:"中国共产党报刊史料 （第一卷）", p:"p421p423", r:"重复（31）"},
+  l64: {n:"报刊：上海报 第367期", s:"中国共产党报刊史料 （第一卷）", p:"p428", r:"重复（31）"},
+  l65: {n:"报刊：上海报 第368期", s:"中国共产党报刊史料 （第一卷）", p:"p433", r:"重复（31）"},
+  l66: {n:"报刊：上海报 第369期", s:"中国共产党报刊史料 （第一卷）", p:"p438", r:"重复（31）"},
+  l67: {n:"报刊：上海报 第370期", s:"中国共产党报刊史料 （第一卷）", p:"p443", r:"重复（31）"},
+  l68: {n:"报刊：上海报 第371期", s:"中国共产党报刊史料 （第一卷）", p:"p448", r:"重复（31）"},
+  l69: {n:"报刊：上海报 第372期", s:"中国共产党报刊史料 （第一卷）", p:"p453", r:"重复（31）"},
+  l70: {n:"报刊：上海报 第373期", s:"中国共产党报刊史料 （第一卷）", p:"p458", r:"重复（31）"},
+  l71: {n:"报刊：上海报 第374期", s:"中国共产党报刊史料 （第一卷）", p:"p463", r:"重复（31）"},
+  l72: {n:"报刊：上海报 第379期", s:"中国共产党报刊史料 （第一卷）", p:"p468", r:"重复（31）"},
+  l73: {n:"报刊：上海报 第380期", s:"中国共产党报刊史料 （第一卷）", p:"p473", r:"重复（31）"},
+  l74: {n:"报刊：上海报 第381期", s:"中国共产党报刊史料 （第一卷）", p:"p478", r:"重复（31）"},
+  l75: {n:"报刊：上海报 第382期", s:"中国共产党报刊史料 （第一卷）", p:"p483", r:"重复（31）"},
+  l76: {n:"报刊：上海报 第383期", s:"中国共产党报刊史料 （第一卷）", p:"p488", r:"重复（31）"},
+  l77: {n:"报刊：三八特刊", s:"中国共产党报刊史料 （第三卷）", p:"p493", r:""},
+  l78: {n:"报刊 画报：第1期", s:"中国共产党报刊史料 （第三卷）", p:"p58", r:""},
+  l79: {n:"报刊 画报：第2期", s:"中国共产党报刊史料 （第三卷）", p:"p134", r:"重复（78）"},
+  l80: {n:"报刊：厦门工人 第72期", s:"中国共产党报刊史料 （第三卷）", p:"p136", r:""},
+  l81: {n:"报刊：上海报 第282期", s:"中国共产党报刊史料 （第三卷）", p:"p351", r:""},
+  l82: {n:"报刊：上海报 五一特刊", s:"中国共产党报刊史料 （第三卷）", p:"p356", r:""},
+  l83: {n:"报刊：三八特刊", s:"中国共产党报刊史料 （第三卷）", p:"p358", r:"重复（77）"},
+  l84: {n:"传单：为五卅纪念告青年群众书", s:"中国共产党传单史料 （第二卷）", p:"p407", r:""},
+  l85: {n:"传单：五月了！走向街头", s:"中国共产党传单史料 （第二卷）", p:"p149", r:""},
+  l86: {n:"标语：打倒帝国主义国民党，拥护苏维埃政府，纪念五一", s:"中国共产党传单史料 （第二卷）", p:"未标页码 大致在全书三分之二处", r:""}
+};
+
+/* 「标注」文件夹里的定稿标注图（assets/annot/<key>.jpg）及其下方说明文字 */
+const ANNOT_DIR = 'assets/annot/';
+const ANN = {
+  u2:  {n:"工人战线",                         t:"1932年",        o:"中华全国总工会",                 p:"无",   e:"红军占领漳州、驱赶帝国主义地主军阀国民党、支持工农红军"},
+  u4:  {n:"三一八纪念画刊",                   t:"1930年",        o:"中国革命互济会江苏临时省委",     p:"无",   e:"三一八惨案"},
+  u9:  {n:"罢工罢耕罢操罢课",                 t:"1930年12月11日", o:"中国共产党（上海）",             p:"上海", e:"广州起义一周年纪念日"},
+  u10: {n:"革命画报红五月运动特刊",           t:"1932年5月1日",   o:"中共江苏省委宣传部",             p:"无",   e:"号召工人总同盟罢工、加入中国共产党"},
+  u11: {n:"", t:"", o:"", p:"", e:""},
+  u12: {n:"", t:"", o:"", p:"", e:""},
+  u15: {n:"", t:"", o:"", p:"", e:""},
+  u17: {n:"青年画报第四期",                   t:"1930年",        o:"中国共产主义青年团法南区区委",   p:"无",   e:"广州暴动、全国苏维埃代表大会开幕、红军胜利"},
+  u19: {n:"革命画报反对日本帝国主义专号",     t:"1936年8月4日",   o:"中共江苏省委宣传部",             p:"无",   e:"揭露山海关、热河、华北事变、批判国民党妥协政策"},
+  u24: {n:"北方红旗画报第四期",               t:"1931年12月1日",  o:"天津中共顺直省委会",             p:"天津", e:"揭露日本帝国主义屠杀农民、国民党白色恐怖、苏联工业破坏案"},
+  u26: {n:"北方红旗画报第四期",               t:"1931年12月1日",  o:"天津中共顺直省委会",             p:"天津", e:"揭露日本帝国主义屠杀农民、国民党白色恐怖、苏联工业破坏案"},
+  u32: {n:"给太平洋沿岸的劳动者诸君",         t:"1932年",        o:"太平洋劳动组织秘书部",           p:"上海", e:"无"},
+  l17: {n:"上海工人画报第三十七期",           t:"1932年5月1日",   o:"上海工会联合会",                 p:"上海", e:"沪西纱厂反日罢工、建立工人纱厂市政铁路"},
+  l82: {n:"上海报五一特刊 打倒工贼",          t:"1930年",        o:"上海报编辑部",                   p:"上海", e:"反对改良派及资产阶级"}
+};
+
+/* 加载图案：同时生成 256px 精灵，避免每帧缩放原图 */
+const emblemImages = EMBLEM_FILES.map(f => {
+  const img = new Image();
+  img.src = IMAGE_DIR + f;
+  return img;
+});
+const SPRITE_PX = 256;
+const emblemSprites = EMBLEM_FILES.map(() => null);
+function buildEmblemSprite(i) {
+  const img = emblemImages[i];
+  if (!img.complete || !img.naturalWidth) return;
+  const c = document.createElement('canvas');
+  c.width = c.height = SPRITE_PX;
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, SPRITE_PX, SPRITE_PX);
+  emblemSprites[i] = c;
+}
+emblemImages.forEach((img, i) => {
+  if (img.complete && img.naturalWidth) buildEmblemSprite(i);
+  img.addEventListener('load', () => buildEmblemSprite(i), { once: true });
+});
+/* =====================================================================
+ * 画布与状态
+ * ===================================================================== */
+const canvas = document.getElementById('rain');
+const ctx = canvas.getContext('2d');
+const hintEl = document.getElementById('hint');
+const overlay = document.getElementById('cardOverlay');
+const cardImg = document.getElementById('cardImg');
+const cardShot = document.getElementById('cardShot');
+const cardArt = document.getElementById('cardArt');
+const cardTitle = document.getElementById('cardTitle');
+const cardText = document.getElementById('cardText');
+const cardArtNote = document.getElementById('cardArtNote');
+const cardAnnot = document.getElementById('cardAnnot');
+const cardAnnShot = document.getElementById('cardAnnShot');
+const cardAnn = document.getElementById('cardAnn');
+
+const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+let W = 0, H = 0, DPR = 1;
+let drops = [];
+let frozen = false;            // 雨是否静止
+let freezeMix = 0;             // 静止模式的视觉过渡量 0→1
+let hovered = null;            // 当前悬停放大的雨滴
+let lastToggleTime = 0;        // 防止横划结束的抬起被误判为点击
+let umbrellaR = 110;           // 隐形伞半径
+let artScale = 1;              // 图案尺寸随屏幕缩放，手机端自动变小
+let glowSprite = null;         // 党徽发光光晕
+const stars = [];              // 夜空穿越星点
+const flyDust = [];            // 悬浮尘埃
+const nightState = { cx: 0, cy: 0, maxR: 0, t: 0 };
+const pointer = { x:-9999, y:-9999, active:false };
+
+const HINT_NORMAL = IS_TOUCH
+  ? '手指划过处雨会避开 · 快速横向划动，让雨静止'
+  : '移动鼠标撑开隐形伞 · 快速横向划动，让雨静止';
+const HINT_FROZEN = IS_TOUCH
+  ? '雨已静止 · 点按雨滴查看 · 再次横划恢复落雨'
+  : '雨已静止 · 悬停放大，点击查看 · 再次横划恢复落雨';
+
+/* ---------- 雨滴对象 ---------- */
+function makeDrop(initial) {
+  return {
+    x: Math.random() * W,
+    y: initial ? Math.random() * H : -20 - Math.random() * 140,
+    speed: 2.6 + Math.random() * 5.0,
+    size: 11 + Math.random() * 9.5,                // 图案基准尺寸 11~20.5
+    tone: 140 + Math.floor(Math.random() * 115),   // 灰度 140~255，黑白灰单色
+    alpha: 0.32 + Math.random() * 0.5,
+    imgIndex: Math.floor(Math.random() * IMAGE_COUNT),
+    phase: Math.random() * Math.PI * 2,
+    twSpeed: 1.4 + Math.random() * 2.4,            // 每颗党徽各自的闪烁节奏
+    hoverScale: 1,
+  };
+}
+function resetDrop(d) { Object.assign(d, makeDrop(false)); }
+
+function initDrops() {
+  const count = Math.max(60, Math.min(260, Math.round(W * H / 8500)));
+  drops = Array.from({ length: count }, () => makeDrop(true));
+  umbrellaR = Math.max(85, Math.min(W, H) * 0.15);
+}
+
+/* ---------- 背景：旧报拼贴图，全屏 cover + 极缓慢推拉 ---------- */
+const bgCanvas = document.createElement('canvas');     // 图片就绪前的兜底底色
+const bgCtx = bgCanvas.getContext('2d');
+const BG_SRC = 'assets/bg-collage.png';
+const bgImage = new Image();
+let bgReady = false;
+/* 夜空图：横划冻结后淡入替换背景，带镜头上移的运镜 */
+const nightImage = new Image();
+let nightReady = false;
+const vignetteCanvas = document.createElement('canvas');
+const vignetteCtx = vignetteCanvas.getContext('2d');
+
+bgImage.onload = () => { bgReady = true; if (W > 0) buildVignette(); };
+bgImage.src = BG_SRC;
+nightImage.onload = () => { nightReady = true; };
+nightImage.src = 'assets/night-sky.jpg';
+
+/* 暗角：压住四边，让雨滴与提示语更聚焦 */
+function buildVignette() {
+  vignetteCanvas.width = W * DPR; vignetteCanvas.height = H * DPR;
+  vignetteCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  vignetteCtx.clearRect(0, 0, W, H);
+  const vg = vignetteCtx.createRadialGradient(
+    W * 0.5, H * 0.46, Math.min(W, H) * 0.30,
+    W * 0.5, H * 0.5, Math.max(W, H) * 0.92);
+  vg.addColorStop(0,   'rgba(0,0,0,0)');
+  vg.addColorStop(0.7, 'rgba(0,0,0,0.26)');
+  vg.addColorStop(1,   'rgba(0,0,0,0.72)');
+  vignetteCtx.fillStyle = vg;
+  vignetteCtx.fillRect(0, 0, W, H);
+  vignetteCtx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+/* 图片未加载完时的兜底底色 */
+function renderBackground() {
+  bgCanvas.width = W * DPR; bgCanvas.height = H * DPR;
+  bgCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const lg = bgCtx.createLinearGradient(0, 0, 0, H);
+  lg.addColorStop(0, '#2a2a2e');
+  lg.addColorStop(1, '#08080a');
+  bgCtx.fillStyle = lg;
+  bgCtx.fillRect(0, 0, W, H);
+  bgCtx.setTransform(1, 0, 0, 1, 0, 0);
+  buildVignette();
+}
+
+/* 逐帧绘制背景：Day = 旧报拼贴居中 cover；冻结后夜空淡入，同时镜头上移 */
+function drawBackground() {
+  if (!bgReady) {
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
+  } else {
+    const iw = bgImage.naturalWidth, ih = bgImage.naturalHeight;
+    const cover = Math.max(W / iw, H / ih);
+    const dw = iw * cover, dh = ih * cover;
+    ctx.drawImage(bgImage, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+
+  /* 夜空：随冻结淡入，起始略带放大并偏上，落定时回正 → 镜头缓缓上移 */
+  if (nightReady && freezeMix > 0.005) {
+    const e = freezeMix * freezeMix * (3 - 2 * freezeMix);   // smoothstep
+    const iw = nightImage.naturalWidth, ih = nightImage.naturalHeight;
+    const cover = Math.max(W / iw, H / ih) * (1.22 - 0.22 * e);
+    const dw = iw * cover, dh = ih * cover;
+    const drift = -(1 - e) * (1 - e) * H * 0.14;             // 画面自上向下回落
+    ctx.globalAlpha = e;
+    ctx.drawImage(nightImage, (W - dw) / 2, (H - dh) / 2 + drift, dw, dh);
+    ctx.globalAlpha = 1;
+  }
+
+  /* 压暗与暗角随夜空淡入而退去，夜空图保持原本亮度 */
+  const calm = 1 - freezeMix;
+  if (calm > 0.01) {
+    ctx.fillStyle = `rgba(0,0,0,${0.12 * calm})`;     // 白天时轻微压暗，保证雨滴与文案的对比度
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = calm;
+    ctx.drawImage(vignetteCanvas, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
+}
+
+/* =====================================================================
+ * 氛围层：缓慢流动的水墨雾带 + 漂浮墨粒，带指针视差 → 背景动态且纵深
+ * （雾带/墨粒均为离屏精灵，逐帧位移绘制，开销很低）
+ * ===================================================================== */
+const parallax = { x: 0, y: 0, tx: 0, ty: 0 };
+let mists = [], motes = [];
+let mistSprite = null, inkSprite = null, moteLight = null, moteDark = null;
+let atmosphereT = 0;
+
+/* 生成柔边径向精灵 */
+function softSprite(size, stops) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [o, col] of stops) g.addColorStop(o, col);
+  x.fillStyle = g;
+  x.fillRect(0, 0, size, size);
+  return c;
+}
+
+function initAtmosphere() {
+  if (!mistSprite) {
+    mistSprite = softSprite(256, [[0,'rgba(255,255,255,0.16)'],[0.45,'rgba(255,255,255,0.07)'],[1,'rgba(255,255,255,0)']]);
+    inkSprite  = softSprite(256, [[0,'rgba(0,0,0,0.22)'],[0.5,'rgba(0,0,0,0.09)'],[1,'rgba(0,0,0,0)']]);
+    moteLight  = softSprite(32,  [[0,'rgba(255,255,255,0.6)'],[0.4,'rgba(255,255,255,0.25)'],[1,'rgba(255,255,255,0)']]);
+    moteDark   = softSprite(32,  [[0,'rgba(0,0,0,0.6)'],[0.4,'rgba(0,0,0,0.3)'],[1,'rgba(0,0,0,0)']]);
+  }
+
+  /* 六层雾带：depth 0 远 → 1 近，越近越大越快越实 */
+  mists = [];
+  for (let i = 0; i < 6; i++) {
+    const depth = 0.2 + (i / 6) * 0.9;
+    mists.push({
+      x: Math.random() * W,
+      y: H * (0.16 + Math.random() * 0.74),
+      w: W * (0.4 + Math.random() * 0.5) * (0.55 + depth * 0.7),
+      squash: 0.15 + Math.random() * 0.2,
+      speed: (5 + Math.random() * 9) * depth,
+      alpha: (i % 3 === 2 ? 0.16 : 0.075) * (0.45 + depth * 0.8),
+      phase: Math.random() * Math.PI * 2,
+      depth,
+      ink: i % 3 === 2,
+    });
+  }
+
+  /* 漂浮墨粒：远层小而淡、近层大而实，形成纵深 */
+  const count = Math.round(Math.min(70, Math.max(28, W * H / 22000)));
+  motes = [];
+  for (let i = 0; i < count; i++) {
+    const depth = Math.random();
+    motes.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      depth,
+      r: 1.0 + depth * 3.4,
+      speed: (3 + Math.random() * 12) * (0.25 + depth),
+      vy: (Math.random() - 0.55) * 0.35,
+      alpha: (0.04 + Math.random() * 0.13) * (0.35 + depth),
+      phase: Math.random() * Math.PI * 2,
+      dark: Math.random() < 0.35,
+    });
+  }
+}
+
+function drawAtmosphere(dt) {
+  atmosphereT += dt;
+  parallax.x += (parallax.tx - parallax.x) * 0.055;
+  parallax.y += (parallax.ty - parallax.y) * 0.055;
+
+  // 流动雾带（静止模式下逐渐隐去，让位给夜空）
+  for (const m of mists) {
+    m.x += m.speed * dt;
+    if (m.x > W + m.w * 0.4) m.x = -m.w * 0.45;
+    const bob = Math.sin(atmosphereT * 0.35 + m.phase) * 9;
+    const px = parallax.x * 0.05 * m.depth;
+    const py = parallax.y * 0.03 * m.depth;
+    ctx.globalAlpha = m.alpha * (0.82 + 0.18 * Math.sin(atmosphereT * 0.5 + m.phase)) * (1 - freezeMix * 0.85);
+    ctx.drawImage(m.ink ? inkSprite : mistSprite,
+      m.x - m.w / 2 - px, m.y + bob - py, m.w, m.w * m.squash);
+  }
+
+  // 漂浮墨粒
+  for (const p of motes) {
+    p.x += p.speed * dt;
+    p.y += (p.vy + Math.sin(atmosphereT * 0.8 + p.phase) * 0.12) * dt;
+    if (p.x > W + 20) { p.x = -20; p.y = Math.random() * H; }
+    if (p.y < -20) p.y = H + 10; else if (p.y > H + 20) p.y = -10;
+    const px = parallax.x * 0.07 * p.depth;
+    const py = parallax.y * 0.05 * p.depth;
+    const s = p.r * 6;   // 精灵放大后边缘更柔，避免出现硬点
+    ctx.globalAlpha = p.alpha;
+    ctx.drawImage(p.dark ? moteDark : moteLight,
+      p.x - px - s / 2, p.y - py - s / 2, s, s);
+  }
+
+  ctx.globalAlpha = 1;
+}
+
+/* =====================================================================
+ * 静止模式场景：夜空 / 无限穿越的黑洞隧道 / 悬浮星尘
+ * 星点沿极坐标由中心向外加速飞行，隧道环一层层向外交替 → 无限纵深
+ * ===================================================================== */
+function initNight() {
+  nightState.cx = W * 0.5;
+  nightState.cy = H * 0.46;
+  nightState.maxR = Math.hypot(W, H) * 0.62;
+  nightState.t = 0;
+
+  stars.length = 0;
+  const count = Math.round(Math.min(190, Math.max(80, W * H / 9000)));
+  for (let i = 0; i < count; i++) {
+    stars.push({
+      a: Math.random() * Math.PI * 2,
+      r: 8 + Math.random() * nightState.maxR,
+      sp: 0.35 + Math.random() * 0.95,
+      size: 0.6 + Math.random() * 1.9,
+      ph: Math.random() * Math.PI * 2,
+    });
+  }
+
+  flyDust.length = 0;
+  const dcount = Math.round(Math.min(60, Math.max(24, W * H / 30000)));
+  for (let i = 0; i < dcount; i++) {
+    flyDust.push({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 8, vy: -3 - Math.random() * 9,
+      r: 1.2 + Math.random() * 2.6,
+      ph: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+function drawNight(dt) {
+  if (freezeMix < 0.005) return;
+  const mix = freezeMix;
+  const { cx, cy, maxR } = nightState;
+  nightState.t += dt;
+  const nt = nightState.t;
+
+  /* 1) 不额外压暗，保留夜空原图亮度 */
+  /* 2) 黑洞核心：中心纯黑 + 一圈极淡的吸积光晕 */
+  const coreR = Math.min(W, H) * 0.19;
+  const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 1.9);
+  core.addColorStop(0,    `rgba(0,0,0,${0.80 * mix})`);
+  core.addColorStop(0.42, `rgba(0,0,0,${0.50 * mix})`);
+  core.addColorStop(0.62, `rgba(0,0,0,${0.16 * mix})`);
+  core.addColorStop(1,    'rgba(0,0,0,0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(cx, cy, coreR * 1.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const rim = ctx.createRadialGradient(cx, cy, coreR * 0.82, cx, cy, coreR * 1.12);
+  rim.addColorStop(0, 'rgba(255,255,255,0)');
+  rim.addColorStop(0.55, `rgba(220,230,255,${0.07 * mix})`);
+  rim.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = rim;
+  ctx.beginPath();
+  ctx.arc(cx, cy, coreR * 1.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  /* 3) 隧道环：一圈圈由内向外扩张、渐隐，形成无限穿越 */
+  ctx.save();
+  for (let i = 0; i < 7; i++) {
+    const p = (nt * 0.09 + i / 7) % 1;
+    const r = 6 + p * p * maxR * 1.35;
+    const a = (1 - p) * (1 - p) * 0.20 * mix;
+    if (a < 0.004) continue;
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = 'rgba(235,240,255,1)';
+    ctx.lineWidth = 0.8 + p * 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  /* 4) 星点：径向飞行 + 拖尾，越靠外越快越亮 */
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (const s of stars) {
+    const prev = s.r;
+    const v = (26 + 150 * Math.pow(s.r / maxR, 1.8)) * s.sp;
+    s.r += v * dt;
+    if (s.r > maxR * 1.12) {
+      s.r = 6 + Math.random() * 26;
+      s.a = Math.random() * Math.PI * 2;
+      s.ph = Math.random() * Math.PI * 2;
+    }
+    const ca = Math.cos(s.a), sa = Math.sin(s.a);
+    const x1 = cx + ca * prev, y1 = cy + sa * prev;
+    const x2 = cx + ca * s.r, y2 = cy + sa * s.r;
+    const tw = 0.62 + 0.38 * Math.sin(nt * 3.1 + s.ph);
+    ctx.globalAlpha = mix * (0.16 + 0.62 * (s.r / maxR)) * tw;
+    ctx.strokeStyle = 'rgba(230,236,255,1)';
+    ctx.lineWidth = s.size;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  /* 5) 悬浮星尘：缓慢上浮、明暗呼吸 */
+  for (const d of flyDust) {
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    if (d.y < -20) { d.y = H + 10; d.x = Math.random() * W; }
+    if (d.x < -20) d.x = W + 10; else if (d.x > W + 20) d.x = -10;
+    const tw = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(nt * 1.4 + d.ph));
+    const sz = d.r * 7;
+    ctx.globalAlpha = mix * tw * 0.45;
+    ctx.drawImage(moteLight, d.x - sz / 2, d.y - sz / 2, sz, sz);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  renderBackground();
+  ctx.drawImage(bgCanvas, 0, 0, W, H);
+  artScale = Math.max(0.55, Math.min(1.15, Math.min(W, H) / 820));
+  if (!glowSprite) glowSprite = softSprite(128, [[0,'rgba(255,208,140,0.85)'],[0.30,'rgba(255,190,102,0.30)'],[0.68,'rgba(255,170,72,0.08)'],[1,'rgba(255,160,60,0)']]);
+  initAtmosphere();
+  initNight();
+  initDrops();
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* =====================================================================
+ * 声音：雨滴落地为实时合成（按雨滴大小决定音色、按横向位置决定声场）
+ * 短促噪声脉冲 → 高通去掉低频闷响 → 带通定音高 → 指数衰减，像雨点打在硬面上
+ * ===================================================================== */
+let audioCtx = null, masterGain = null, noiseBuf = null, muted = false;
+let lastImpact = 0;
+
+function initAudio() {
+  if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audioCtx = new AC();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.8;
+  masterGain.connect(audioCtx.destination);
+
+  const len = Math.floor(audioCtx.sampleRate * 0.5);
+  noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const ch = noiseBuf.getChannelData(0);
+  for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+}
+
+function playImpact(d) {
+  if (!audioCtx || muted) return;
+  const now = performance.now();
+  if (now - lastImpact < 30 || Math.random() > 0.75) return;   // 密度接近参考录音的细密小雨
+  lastImpact = now;
+
+  const t = audioCtx.currentTime;
+  const r = Math.min(1, dropRadius(d) / 40);                   // 越大 → 越低沉、越响
+
+  const pan = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
+  if (pan) {
+    pan.pan.value = Math.max(-0.75, Math.min(0.75, (d.x / W) * 2 - 1));
+    pan.connect(masterGain);
+  }
+  const out = pan || masterGain;
+
+  // 一层声音：噪声 → 带通 → 指数衰减
+  const voice = (freq, q, decay, peak, hpFreq) => {
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.playbackRate.value = 1 + Math.random() * 0.35;
+
+    let head;
+    if (hpFreq) {
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = hpFreq;
+      src.connect(hp); head = hp;
+    } else head = src;
+
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+    head.connect(bp); bp.connect(g); g.connect(out);
+    src.start(t + Math.random() * 0.01, Math.random() * 0.3, decay + 0.03);
+  };
+
+  // 高频层：清脆的“嗒”，落在硬面上的瞬间
+  voice(3000 + (1 - r) * 4200 + Math.random() * 800, 4 + Math.random() * 4,
+        0.008 + r * 0.014, 0.28 + r * 0.24 + Math.random() * 0.08, 750);
+
+  // 中低频层：参考录音里那层连绵的雨幕质感，轻一点作衬托
+  voice(380 + Math.random() * 380, 1.2 + Math.random() * 1.0,
+        0.03 + r * 0.03, 0.05 + r * 0.05, 220);
+}
+
+/* 背景音乐：assets/audio/bgm.mp3，循环播放；弹出卡片时音量略微压低 */
+const BGM_VOL = 0.5, BGM_DUCK = 0.36;
+const bgmEl = document.getElementById('bgm');
+let bgmVol = BGM_VOL, bgmTarget = BGM_VOL;
+let audioWanted = false;      // 用户已表达「要声音」，之后音频一就绪就自动续播
+
+function tryPlayMedia(el) {
+  if (!el || !el.paused) return;
+  const p = el.play();
+  if (p && p.catch) p.catch(() => {});   // 被拦截或还没缓冲好，等下次事件再试
+}
+function startBgm() { audioWanted = true; tryPlayMedia(bgmEl); }
+function duckBgm(duck) { bgmTarget = duck ? BGM_DUCK : BGM_VOL; }
+
+/* 真实雨声：assets/audio/rain-loop.wav（从 90s 雨声素材截取的 20s 无缝循环），轻声铺底 */
+const RAIN_VOL = 0.3;
+const rainEl = document.getElementById('rainAmb');
+function startRain() { audioWanted = true; tryPlayMedia(rainEl); }
+
+/* 首次手势解锁音频：任一手势都再试一次；音频缓冲完成后也自动补播（网络慢时的关键） */
+['pointerdown', 'pointerup', 'click', 'touchstart', 'keydown'].forEach(ev =>
+  window.addEventListener(ev, () => {
+    if (!audioWanted) return;
+    tryPlayMedia(bgmEl); tryPlayMedia(rainEl);
+  }, { passive: true })
+);
+[bgmEl, rainEl].forEach(el => {
+  if (!el) return;
+  ['loadeddata', 'canplay', 'canplaythrough'].forEach(ev =>
+    el.addEventListener(ev, () => {
+      if (!audioWanted) return;
+      tryPlayMedia(bgmEl); tryPlayMedia(rainEl);
+    })
+  );
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && audioWanted) { tryPlayMedia(bgmEl); tryPlayMedia(rainEl); }
+});
+
+/* 音乐真正响起来后，隐藏底部的声音提示 */
+const soundTipEl = document.getElementById('soundTip');
+if (bgmEl) bgmEl.addEventListener('playing', () => { if (soundTipEl) soundTipEl.style.opacity = '0'; });
+
+/* =====================================================================
+ * 横划手势检测：快速横向划过 → 切换「雨静止 / 恢复」
+ * ===================================================================== */
+const trail = [];
+let swipeCooldownUntil = 0;
+
+function detectSwipe(x) {
+  const now = performance.now();
+  trail.push({ x, t: now });
+  while (trail.length && now - trail[0].t > 380) trail.shift();
+  if (now < swipeCooldownUntil || trail.length < 6) return;
+
+  const first = trail[0], last = trail[trail.length - 1];
+  const dx = last.x - first.x;
+  if (Math.abs(dx) < W * 0.55) return;
+
+  // 方向一致性：大部分采样点同向才算一次干净利落的横划
+  let same = 0, total = 0;
+  for (let i = 1; i < trail.length; i++) {
+    const d = trail[i].x - trail[i - 1].x;
+    if (Math.abs(d) > 0.5) { total++; if (Math.sign(d) === Math.sign(dx)) same++; }
+  }
+  if (total > 0 && same / total > 0.75) {
+    toggleFreeze();
+    swipeCooldownUntil = now + 1200;
+    trail.length = 0;
+  }
+}
+
+function toggleFreeze() {
+  frozen = !frozen;
+  hovered = null;
+  lastToggleTime = performance.now();
+  hintEl.textContent = frozen ? HINT_FROZEN : HINT_NORMAL;
+  hintEl.classList.toggle('frozen', frozen);
+  hintEl.style.opacity = '1';
+}
+
+/* =====================================================================
+ * 交互：隐形伞 / 悬停放大 / 点击开卡
+ * ===================================================================== */
+function onPointerMove(x, y) {
+  pointer.x = x; pointer.y = y; pointer.active = true;
+  parallax.tx = x - W / 2;          // 视差目标：指针相对屏幕中心的偏移
+  parallax.ty = y - H / 2;
+  detectSwipe(x);
+}
+window.addEventListener('pointermove', e => onPointerMove(e.clientX, e.clientY), { passive: true });
+window.addEventListener('pointerdown', e => {
+  initAudio();
+  startBgm();
+  startRain();
+  onPointerMove(e.clientX, e.clientY);
+}, { passive: true });
+document.addEventListener('pointerleave', () => {
+  pointer.active = false; hovered = null;
+  parallax.tx = 0; parallax.ty = 0;
+});
+
+/* 点按（鼠标点击或手指轻点）→ 静止状态下选中雨滴 */
+let downPos = null;
+window.addEventListener('pointerdown', e => { downPos = { x: e.clientX, y: e.clientY }; }, { passive: true });
+window.addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch') pointer.active = false; // 手指抬起即隐藏圆点
+  if (!downPos) return;
+  const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+  downPos = null;
+  if (moved > 10) return;                                   // 视为划动而非点按
+  if (performance.now() - lastToggleTime < 300) return;     // 横划刚结束，忽略
+  if (!frozen || overlay.classList.contains('show')) return;
+  const d = findDropAt(e.clientX, e.clientY);
+  if (d) openCard(d);
+}, { passive: true });
+
+function findDropAt(x, y) {
+  let best = null, bestD = Infinity;
+  for (const d of drops) {
+    const r = dropRadius(d);
+    const dist = Math.hypot(d.x - x, d.y - y);
+    if (dist < r && dist < bestD) { best = d; bestD = dist; }
+  }
+  return best;
+}
+
+/* ---------- 卡片 ---------- */
+function openCard(drop) {
+  const idx = drop.imgIndex % IMAGE_COUNT;
+  const key = EMBLEM_KEYS[idx];
+  const m = META[key] || {};
+
+  // 左：表格里的「画报原图（全图）」；中：定稿标注图；右：对应的矢量图案。缺图时该栏自动隐藏
+  const fullSrc = `assets/full/${key}.jpg`;
+  cardImg.onerror = () => {
+    cardImg.onerror = null;
+    cardShot.style.display = 'none';
+  };
+  cardShot.style.display = '';
+  cardImg.src = fullSrc;
+  cardArt.src = IMAGE_DIR + EMBLEM_FILES[idx];
+
+  // 「标注」文件夹里的定稿图 + 其下方说明文字
+  const ann = ANN[key];
+  if (ann) {
+    cardAnnot.onerror = () => {
+      cardAnnot.onerror = null;
+      cardAnnShot.style.display = 'none';
+    };
+    cardAnnShot.style.display = '';
+    cardAnnot.src = `${ANNOT_DIR}${key}.jpg`;
+
+    const annRows = [];
+    if (ann.n) annRows.push(['名称', ann.n]);
+    if (ann.t) annRows.push(['时间', ann.t]);
+    if (ann.o) annRows.push(['发行单位', ann.o]);
+    if (ann.p) annRows.push(['发行地点', ann.p]);
+    if (ann.e) annRows.push(['相关事件', ann.e]);
+    cardAnn.innerHTML = annRows.map(([k, v]) =>
+      `<span class="row"><em>${k}</em><b>${escapeHtml(v)}</b></span>`).join('');
+    cardAnn.style.display = annRows.length ? '' : 'none';
+  } else {
+    cardAnnShot.style.display = 'none';
+    cardAnn.innerHTML = '';
+    cardAnn.style.display = 'none';
+  }
+
+  // 没有画报名称时，用「文件夹/名称」代替标题
+  const title = m.n || m.s || '未标注画报名称';
+  cardTitle.textContent = title;
+  cardArtNote.textContent = m.d || '此处预留党徽图案介绍，内容待补充。';
+  const rows = [];
+  if (m.s && m.s !== title) rows.push(['来源', m.s]);
+  if (m.p) rows.push(['页码', m.p]);
+  if (m.r) rows.push(['备注', m.r]);
+  cardText.innerHTML = rows.length
+    ? rows.map(([k, v]) => `<span class="row"><em>${k}</em><b>${escapeHtml(v)}</b></span>`).join('')
+    : '<span class="row"><b>暂无更多信息</b></span>';
+  overlay.classList.add('show');
+  duckBgm(true);
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function closeCard() { overlay.classList.remove('show'); duckBgm(false); }
+overlay.addEventListener('click', e => { if (e.target === overlay) closeCard(); });
+document.getElementById('cardClose').addEventListener('click', closeCard);
+document.getElementById('card').addEventListener('click', e => e.stopPropagation());
+
+/* ---------- 标注图放大查看（点击卡片里的标注图进入） ---------- */
+const zoomOverlay = document.getElementById('zoomOverlay');
+const zoomImg = document.getElementById('zoomImg');
+let zScale = 1, zTx = 0, zTy = 0, zDrag = null, zMoved = false;
+
+function applyZoom() {
+  zoomImg.style.transform = `translate(${zTx}px, ${zTy}px) scale(${zScale})`;
+}
+function resetZoom() { zScale = 1; zTx = 0; zTy = 0; applyZoom(); }
+function openZoom(src) {
+  zoomImg.src = src;
+  resetZoom();
+  zoomOverlay.classList.add('show');
+}
+function closeZoom() {
+  zoomOverlay.classList.remove('show');
+  zDrag = null;
+  zoomImg.classList.remove('dragging');
+}
+cardAnnot.addEventListener('click', () => openZoom(cardAnnot.src));
+zoomOverlay.addEventListener('click', e => { if (e.target === zoomOverlay) closeZoom(); });
+document.getElementById('zoomClose').addEventListener('click', closeZoom);
+
+/* 滚轮缩放（1–5 倍；回到 1 倍时自动归位） */
+zoomOverlay.addEventListener('wheel', e => {
+  e.preventDefault();
+  const next = Math.min(5, Math.max(1, zScale * Math.exp(-e.deltaY * 0.0016)));
+  if (next <= 1.001) { resetZoom(); return; }
+  zScale = next;
+  applyZoom();
+}, { passive: false });
+
+/* 拖拽平移；轻点图片在「适应窗口 / 2.2 倍」间切换 */
+zoomImg.addEventListener('pointerdown', e => {
+  zDrag = { x: e.clientX, y: e.clientY, tx: zTx, ty: zTy, id: e.pointerId };
+  zMoved = false;
+  zoomImg.classList.add('dragging');
+  zoomImg.setPointerCapture(e.pointerId);
+});
+zoomImg.addEventListener('pointermove', e => {
+  if (!zDrag || e.pointerId !== zDrag.id) return;
+  const dx = e.clientX - zDrag.x, dy = e.clientY - zDrag.y;
+  if (Math.hypot(dx, dy) > 4) zMoved = true;
+  if (zScale <= 1) return;
+  zTx = zDrag.tx + dx; zTy = zDrag.ty + dy;
+  applyZoom();
+});
+zoomImg.addEventListener('pointerup', e => {
+  if (!zDrag) return;
+  const wasDrag = zMoved;
+  zDrag = null;
+  zoomImg.classList.remove('dragging');
+  if (wasDrag) return;
+  if (zScale > 1.05) { resetZoom(); }
+  else { zScale = 2.2; zTx = 0; zTy = 0; applyZoom(); }
+});
+zoomImg.addEventListener('pointercancel', () => {
+  zDrag = null; zMoved = false;
+  zoomImg.classList.remove('dragging');
+});
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (zoomOverlay.classList.contains('show')) closeZoom();
+    else overlay.classList.contains('show') ? closeCard() : (frozen && toggleFreeze());
+  }
+  if (e.key === 'm' || e.key === 'M') { muted = !muted; if (masterGain) masterGain.gain.value = muted ? 0 : 0.8; }
+});
+
+/* =====================================================================
+ * 图案渲染层
+ * ===================================================================== */
+function drawDropArt(d, dy = 0) {
+  const sprite = emblemSprites[d.imgIndex % IMAGE_COUNT];
+  if (!sprite) return;
+  const s = d.size * 2.2 * artScale;
+  ctx.drawImage(sprite, -s / 2, -s / 2 + dy, s, s);
+}
+
+/* 命中半径与图案实际尺寸一致 */
+function dropRadius(d) { return Math.max(16, d.size * 1.1 * artScale); }
+
+/* =====================================================================
+ * 指针：半透明白色圆形
+ * ===================================================================== */
+function drawPointer() {
+  if (!pointer.active) return;
+  const r = 14;
+  ctx.beginPath();
+  ctx.arc(pointer.x, pointer.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/* =====================================================================
+ * 落地效果：图案触地后融化消散 + 墨色扩散 + 涟漪荡开
+ * ===================================================================== */
+const splashes = [];
+const SPLASH_LIFE = 900;
+
+function spawnSplash(d) {
+  if (splashes.length > 16) splashes.shift();
+  splashes.push({
+    x: d.x,
+    y: H - 18,
+    t0: performance.now(),
+    size: d.size * 2.2 * artScale,
+    imgIndex: d.imgIndex,
+  });
+}
+
+function drawSplashes() {
+  const now = performance.now();
+  for (let i = splashes.length - 1; i >= 0; i--) {
+    const s = splashes[i];
+    const p = Math.min(1, Math.max(0, (now - s.t0) / SPLASH_LIFE));
+    if (p >= 1) { splashes.splice(i, 1); continue; }
+
+    ctx.save();
+    ctx.translate(s.x, s.y);
+
+    // 1) 图案融化：向上浮起、微微放大、淡出
+    const sprite = emblemSprites[s.imgIndex % IMAGE_COUNT];
+    if (sprite && p < 0.6) {
+      const k = p / 0.6;
+      const sc = s.size * (1 + k * 0.5);
+      ctx.globalAlpha = (1 - k) * 0.6;
+      ctx.drawImage(sprite, -sc / 2, -sc / 2 - k * 10, sc, sc);
+    }
+
+    // 2) 墨色扩散：触地处一团淡墨慢慢化开
+    const rad = Math.max(1, 10 + p * 46);
+    const bloom = ctx.createRadialGradient(0, 0, 0, 0, 0, rad);
+    bloom.addColorStop(0,   `rgba(255,255,255,${(1 - p) * 0.16})`);
+    bloom.addColorStop(0.6, `rgba(255,255,255,${(1 - p) * 0.07})`);
+    bloom.addColorStop(1,   'rgba(255,255,255,0)');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = bloom;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rad, rad * 0.26, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3) 涟漪：两圈由内向外荡开，逐渐消隐
+    for (let k = 0; k < 2; k++) {
+      const pk = (p - k * 0.22) / (1 - k * 0.22);
+      if (pk <= 0 || pk >= 1) continue;
+      const e = 1 - Math.pow(1 - pk, 2);
+      const r = 6 + e * (54 + k * 24);
+      ctx.globalAlpha = (1 - pk) * 0.85;
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 1.8 * (1 - pk) + 0.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r, r * 0.24, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+/* =====================================================================
+ * 主循环
+ * ===================================================================== */
+let fadeTick = 0;
+let lastFrameT = 0;
+function frame(t) {
+  // 用 performance.now() 求帧间隔，避免某些环境 rAF 时间戳不推进导致动画停滞
+  const nowMs = performance.now();
+  const dt = lastFrameT ? Math.min(0.05, (nowMs - lastFrameT) / 1000) : 0;
+  lastFrameT = nowMs;
+  const k = dt * 60;            // 以 60fps 为基准的速度系数：真实速度与帧率无关
+
+  // 背景音乐音量：向目标值平滑过渡（弹出卡片时压低一点，静音时归零）
+  bgmVol += (bgmTarget - bgmVol) * Math.min(1, dt * 12);
+  const bgmV = muted ? 0 : bgmVol;
+  if (Math.abs(bgmV - bgmEl.volume) > 0.004) bgmEl.volume = bgmV;
+
+  // 真实雨声同样受静音控制
+  const rainV = muted ? 0 : RAIN_VOL;
+  if (Math.abs(rainV - rainEl.volume) > 0.004) rainEl.volume = rainV;
+
+  // 静止模式视觉过渡（背景压暗、隧道与星点淡入）
+  freezeMix += ((frozen ? 1 : 0) - freezeMix) * Math.min(1, dt * 3.2);
+
+  // 背景：旧报拼贴图（cover + 缓慢推拉）→ 夜空隧道 → 流动雾与墨粒
+  ctx.globalAlpha = 1;
+  drawBackground();
+  drawNight(dt);
+  drawAtmosphere(dt);
+
+  // 静止状态下计算悬停目标
+  if (frozen && pointer.active) {
+    hovered = findDropAt(pointer.x, pointer.y);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.imageSmoothingQuality = 'high';
+
+  for (const d of drops) {
+    if (!frozen) {
+      /* ---- 落雨模式 ---- */
+      d.y += d.speed * k;
+
+      // 隐形伞：进入半径的雨滴被向四周推开
+      if (pointer.active) {
+        const dx = d.x - pointer.x, dy = d.y - pointer.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < umbrellaR && dist > 0.01) {
+          const force = (1 - dist / umbrellaR) * 7 * k;
+          d.x += (dx / dist) * force;
+          d.y += (dy / dist) * force * 0.35;
+        }
+      }
+      if (d.x < -30) d.x = W + 20; else if (d.x > W + 30) d.x = -20;
+
+      if (d.y > H + 24) { playImpact(d); spawnSplash(d); resetDrop(d); }
+    } else {
+      /* ---- 静止浮动模式 ---- */
+      d.y += Math.sin(atmosphereT * 1.6 + d.phase) * 7.2 * dt;
+      d.x += Math.cos(atmosphereT * 1.2 + d.phase) * 4.2 * dt;
+      const target = (hovered === d) ? 2.1 : 1;
+      d.hoverScale += (target - d.hoverScale) * Math.min(1, 0.16 * k);
+    }
+
+    /* ---- 绘制 ---- */
+    const baseA = Math.min(1, d.alpha * (0.55 + d.tone / 255 * 0.45) * 1.35);
+    const twRaw = 0.5 + 0.5 * Math.sin(atmosphereT * (1.4 + d.twSpeed) + d.phase * 2.7);
+    const twk = Math.pow(twRaw, 2.6);                        // 压暗更久、亮峰更短 → 闪动更明显
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.scale(d.hoverScale, d.hoverScale);
+
+    // 静止模式：党徽背后的暖黄柔光，随呼吸明暗闪烁
+    if (freezeMix > 0.02) {
+      const gs = d.size * 2.2 * artScale * 2.4;
+      ctx.globalAlpha = freezeMix * (hovered === d ? 0.95 : 0.46) * (0.08 + 0.92 * twk);
+      ctx.drawImage(glowSprite, -gs / 2, -gs / 2, gs, gs);
+    }
+
+    if (frozen) {
+      ctx.globalAlpha = hovered === d ? 1 : baseA * (0.45 + 0.55 * twk);
+    } else {
+      // 拖影：沿下落反方向叠两层淡影，形成下落残影
+      const step = Math.min(26, d.speed * 2.2 * artScale);
+      ctx.globalAlpha = baseA * 0.38;
+      drawDropArt(d, -step);
+      ctx.globalAlpha = baseA * 0.18;
+      drawDropArt(d, -step * 2);
+      ctx.globalAlpha = baseA;
+    }
+    drawDropArt(d);
+
+    // 静止模式：图案自身发光，随闪烁同步起伏
+    if (freezeMix > 0.02) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = freezeMix * 0.42 * (0.10 + 0.90 * twk);
+      drawDropArt(d);
+    }
+    ctx.restore();
+  }
+
+  /* 落地融化与涟漪 */
+  drawSplashes();
+
+  /* 半透明白色圆形指针 */
+  drawPointer();
+
+  // 提示语渐隐（仅落雨模式）
+  if (!frozen && ++fadeTick === 60 * 8) hintEl.style.opacity = '.25';
+
+  requestAnimationFrame(frame);
+}
+
+hintEl.textContent = HINT_NORMAL;
+startBgm();           // 允许时自动播放；被浏览器拦截则在首次点击时启动
+startRain();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
